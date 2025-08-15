@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interactive Sales Performance Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #12192b;
+      --muted: #93a0b6;
+      --text: #e6eefc;
+      --accent: #6aa6ff;
+      --chip: #1b243b;
+      --good: #19c37d;
+      --warn: #ffcc66;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; background: var(--bg); color: var(--text); }
+    header { display: flex; gap: 12px; align-items: center; padding: 18px 20px; border-bottom: 1px solid #1f2a44; position: sticky; top: 0; background: linear-gradient(180deg, #0b1220 0%, rgba(11,18,32,.9) 100%); z-index: 20; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .4px; }
+    .uploader { display: flex; align-items: center; gap: 10px; }
+    .btn { background: var(--accent); color: #081020; padding: 10px 14px; border: 0; border-radius: 10px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 16px rgba(106,166,255,.25); }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    .controls { display: grid; grid-template-columns: repeat(12, 1fr); gap: 10px; padding: 14px 20px; border-bottom: 1px solid #1f2a44; }
+    .control { grid-column: span 3; background: var(--panel); padding: 10px; border-radius: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .control label { font-size: 12px; color: var(--muted); }
+    .control input, .control select { background: #0e1526; color: var(--text); border: 1px solid #223154; padding: 8px; border-radius: 8px; }
+    .row { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; padding: 12px 20px; }
+    .card { grid-column: span 3; background: var(--panel); padding: 14px; border-radius: 16px; box-shadow: inset 0 0 0 1px #1f2a44; }
+    .card h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+    .kpi { font-size: 26px; font-weight: 700; letter-spacing: .3px; }
+    .kpi.good { color: var(--good); }
+    .kpi.warn { color: var(--warn); }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; padding: 12px 20px 20px; }
+    .plot { grid-column: span 12; background: var(--panel); border-radius: 16px; box-shadow: inset 0 0 0 1px #1f2a44; }
+    @media (min-width: 1100px) {
+      #salesOverTime { grid-column: span 12; height: 380px; }
+      #categoryProduct { grid-column: span 6; height: 360px; }
+      #regionSales { grid-column: span 6; height: 360px; }
+      #salespersons { grid-column: span 6; height: 360px; }
+      #aovQty { grid-column: span 6; height: 360px; }
+    }
+    .hint { font-size: 12px; color: var(--muted); padding: 0 20px 12px; }
+    .badge { background: var(--chip); color: var(--text); padding: 3px 8px; border-radius: 999px; font-size: 12px; display: inline-block; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sales Performance Dashboard</h1>
+    <div class="uploader">
+      <input id="fileInput" type="file" accept=".json" />
+      <button id="loadDemo" class="btn" title="Load a tiny demo dataset">Load Demo Data</button>
+      <button id="resetFilters" class="btn" style="background:#2dd4bf;color:#06231f">Reset Filters</button>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="control" style="grid-column: span 3">
+      <label for="dateFrom">Date From</label>
+      <input type="date" id="dateFrom" />
+    </div>
+    <div class="control" style="grid-column: span 3">
+      <label for="dateTo">Date To</label>
+      <input type="date" id="dateTo" />
+    </div>
+    <div class="control">
+      <label for="categorySelect">Category</label>
+      <select id="categorySelect" multiple size="4"></select>
+    </div>
+    <div class="control">
+      <label for="regionSelect">Region</label>
+      <select id="regionSelect" multiple size="4"></select>
+    </div>
+    <div class="control">
+      <label for="salespersonSelect">Salesperson</label>
+      <select id="salespersonSelect" multiple size="4"></select>
+    </div>
+    <div class="control" style="grid-column: span 3">
+      <label>Uploaded Status</label>
+      <div id="uploadStatus" class="badge">Waiting for data…</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <h3>Total Sales</h3>
+      <div id="kpiTotalSales" class="kpi">—</div>
+    </div>
+    <div class="card">
+      <h3>Total Orders</h3>
+      <div id="kpiOrders" class="kpi">—</div>
+    </div>
+    <div class="card">
+      <h3>Average Order Value (AOV)</h3>
+      <div id="kpiAOV" class="kpi">—</div>
+    </div>
+    <div class="card">
+      <h3>Total Quantity</h3>
+      <div id="kpiQty" class="kpi">—</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div id="salesOverTime" class="plot"></div>
+    <div id="categoryProduct" class="plot"></div>
+    <div id="regionSales" class="plot"></div>
+    <div id="salespersons" class="plot"></div>
+    <div id="aovQty" class="plot"></div>
+  </div>
+
+  <div class="hint">Tip: Hold <strong>Ctrl / Cmd</strong> to select multiple filters. Charts are fully interactive — zoom, pan, and hover to explore.</div>
+
+  <footer>
+    Built with Plotly.js. Your data stays in your browser.
+  </footer>
+
+<script>
+(function() {
+  let rawData = [];
+  let filtered = [];
+
+  const els = {
+    file: document.getElementById('fileInput'),
+    loadDemo: document.getElementById('loadDemo'),
+    reset: document.getElementById('resetFilters'),
+    dateFrom: document.getElementById('dateFrom'),
+    dateTo: document.getElementById('dateTo'),
+    category: document.getElementById('categorySelect'),
+    region: document.getElementById('regionSelect'),
+    salesperson: document.getElementById('salespersonSelect'),
+    status: document.getElementById('uploadStatus'),
+    kpiSales: document.getElementById('kpiTotalSales'),
+    kpiOrders: document.getElementById('kpiOrders'),
+    kpiAOV: document.getElementById('kpiAOV'),
+    kpiQty: document.getElementById('kpiQty'),
+  };
+
+  // --- Utilities ---
+  function toNumber(v) {
+    if (v == null) return 0;
+    if (typeof v === 'number') return v;
+    const cleaned = String(v).replace(/[^0-9.-]/g, '');
+    const n = parseFloat(cleaned);
+    return isNaN(n) ? 0 : n;
+  }
+  function fmtCurrency(n) {
+    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n); } catch(e) { return n.toFixed(0); }
+  }
+  function fmtNumber(n) {
+    return new Intl.NumberFormat().format(n);
+  }
+  function parseDate(d) {
+    if (!d) return null;
+    // Support both YYYY-MM-DD and other common strings
+    const dt = new Date(d);
+    return isNaN(dt) ? null : dt;
+  }
+  function uniq(arr) { return Array.from(new Set(arr.values())).filter(v => v !== '' && v != null).sort(); }
+
+  // Normalize field names case-insensitively
+  function normalizeRecord(rec) {
+    const map = {};
+    Object.keys(rec).forEach(k => { map[k.toLowerCase().trim()] = rec[k]; });
+
+    const out = {
+      date: map['date'] ?? map['a'] ?? null,
+      category: map['category'] ?? map['b'] ?? '',
+      product: map['product'] ?? map['c'] ?? '',
+      region: map['region'] ?? map['d'] ?? '',
+      salesperson: map['salesperson'] ?? map['e'] ?? '',
+      quantity: toNumber(map['quantity'] ?? map['f']),
+      unitPrice: toNumber(map['unit price'] ?? map['unit_price'] ?? map['g']),
+      salesAmount: toNumber(map['sales amount'] ?? map['sales_amount'] ?? map['h'])
+    };
+    if (!out.salesAmount && out.quantity && out.unitPrice) {
+      out.salesAmount = out.quantity * out.unitPrice;
+    }
+    out.dateObj = parseDate(out.date);
+    out.dateKey = out.dateObj ? out.dateObj.toISOString().slice(0,10) : null;
+    return out;
+  }
+
+  function buildFromArray(arr) {
+    return arr.map(normalizeRecord).filter(r => r.dateObj && !isNaN(r.salesAmount));
+  }
+
+  function groupSum(rows, keyFn) {
+    const m = new Map();
+    for (const r of rows) {
+      const k = keyFn(r);
+      const prev = m.get(k) || 0;
+      m.set(k, prev + toNumber(r.salesAmount));
+    }
+    return m;
+  }
+
+  function groupQty(rows, keyFn) {
+    const m = new Map();
+    for (const r of rows) {
+      const k = keyFn(r);
+      const prev = m.get(k) || 0;
+      m.set(k, prev + toNumber(r.quantity));
+    }
+    return m;
+  }
+
+  function applyFilters() {
+    const f = els.dateFrom.value ? new Date(els.dateFrom.value) : null;
+    const t = els.dateTo.value ? new Date(els.dateTo.value) : null;
+
+    const catSel = Array.from(els.category.selectedOptions).map(o => o.value);
+    const regSel = Array.from(els.region.selectedOptions).map(o => o.value);
+    const spSel = Array.from(els.salesperson.selectedOptions).map(o => o.value);
+
+    filtered = rawData.filter(r => {
+      if (f && r.dateObj < f) return false;
+      if (t && r.dateObj > new Date(t.getTime()+86400000-1)) return false; // include end day
+      if (catSel.length && !catSel.includes(r.category)) return false;
+      if (regSel.length && !regSel.includes(r.region)) return false;
+      if (spSel.length && !spSel.includes(r.salesperson)) return false;
+      return true;
+    });
+
+    updateKPIs();
+    renderCharts();
+  }
+
+  function updateFiltersFromData(data) {
+    const cats = uniq(data.map(d => d.category));
+    const regs = uniq(data.map(d => d.region));
+    const sps  = uniq(data.map(d => d.salesperson));
+
+    function fillSelect(sel, values) {
+      sel.innerHTML = values.map(v => `<option value="${String(v).replaceAll('"','&quot;')}">${v}</option>`).join('');
+    }
+    fillSelect(els.category, cats);
+    fillSelect(els.region, regs);
+    fillSelect(els.salesperson, sps);
+
+    const minDate = new Date(Math.min(...data.map(d => d.dateObj)));
+    const maxDate = new Date(Math.max(...data.map(d => d.dateObj)));
+    els.dateFrom.value = minDate.toISOString().slice(0,10);
+    els.dateTo.value = maxDate.toISOString().slice(0,10);
+  }
+
+  function updateKPIs() {
+    const totalSales = filtered.reduce((s,r)=> s + toNumber(r.salesAmount), 0);
+    const orders = filtered.length;
+    const aov = orders ? totalSales / orders : 0;
+    const qty = filtered.reduce((s,r)=> s + toNumber(r.quantity), 0);
+
+    els.kpiSales.textContent = fmtCurrency(totalSales);
+    els.kpiOrders.textContent = fmtNumber(orders);
+    els.kpiAOV.textContent = fmtCurrency(aov);
+    els.kpiQty.textContent = fmtNumber(qty);
+
+    els.kpiSales.className = 'kpi ' + (totalSales >= 0 ? 'good' : '');
+    els.kpiAOV.className = 'kpi ' + (aov >= 0 ? 'good' : '');
+  }
+
+  // --- Charts ---
+  function renderCharts() {
+    if (!filtered.length) {
+      Plotly.react('salesOverTime', [], {annotations: [{text: 'No data for selected filters', showarrow: false}]});
+      Plotly.react('categoryProduct', [], {annotations: [{text: 'No data', showarrow: false}]});
+      Plotly.react('regionSales', [], {annotations: [{text: 'No data', showarrow: false}]});
+      Plotly.react('salespersons', [], {annotations: [{text: 'No data', showarrow: false}]});
+      Plotly.react('aovQty', [], {annotations: [{text: 'No data', showarrow: false}]});
+      return;
+    }
+
+    // 1) Sales over time (daily -> monthly aggregation if long)
+    const byDate = Array.from(groupSum(filtered, r => r.dateKey)).sort((a,b)=> a[0].localeCompare(b[0]));
+    let x = byDate.map(d => d[0]);
+    let y = byDate.map(d => d[1]);
+
+    // If longer than ~120 points, aggregate monthly
+    if (x.length > 120) {
+      const monthly = new Map();
+      for (const r of filtered) {
+        const k = r.dateObj.getFullYear() + '-' + String(r.dateObj.getMonth()+1).padStart(2,'0');
+        monthly.set(k, (monthly.get(k)||0) + toNumber(r.salesAmount));
+      }
+      x = Array.from(monthly.keys()).sort();
+      y = x.map(k => monthly.get(k));
+    }
+
+    Plotly.react('salesOverTime', [{ x, y, mode: 'lines+markers', hovertemplate: '%{x}<br>%{y:.2f}<extra></extra>' }], {
+      margin: {l: 50, r: 20, t: 40, b: 40},
+      title: { text: 'Total Sales Over Time' },
+      xaxis: { title: 'Date' },
+      yaxis: { title: 'Sales Amount' },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#e6eefc' }
+    });
+
+    // 2) Sales by Category and Product (toggle)
+    const byCategory = Array.from(groupSum(filtered, r => r.category)).sort((a,b)=> b[1]-a[1]);
+    const byProduct = Array.from(groupSum(filtered, r => r.product)).sort((a,b)=> b[1]-a[1]).slice(0,20);
+
+    const catTrace = { type: 'bar', x: byCategory.map(d=>d[0]), y: byCategory.map(d=>d[1]), hovertemplate: '%{x}<br>%{y:.2f}<extra></extra>' };
+    const prodTrace = { type: 'bar', x: byProduct.map(d=>d[0]), y: byProduct.map(d=>d[1]), hovertemplate: '%{x}<br>%{y:.2f}<extra></extra>' };
+
+    Plotly.react('categoryProduct', [catTrace], {
+      margin: {l: 50, r: 20, t: 40, b: 80},
+      title: { text: 'Sales by Category / Product' },
+      updatemenus: [{
+        y: 1.25,
+        buttons: [
+          { args: [[catTrace], { title: 'Sales by Category' }], label: 'Category', method: 'animate' },
+          { args: [[prodTrace], { title: 'Top Products (by Sales)' }], label: 'Product', method: 'animate' },
+        ],
+        direction: 'left',
+        showactive: true,
+        type: 'buttons'
+      }],
+      xaxis: { tickangle: -30 },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#e6eefc' }
+    });
+
+    // 3) Sales by Region (bar)
+    const byRegion = Array.from(groupSum(filtered, r => r.region)).sort((a,b)=> b[1]-a[1]);
+    Plotly.react('regionSales', [{ type: 'bar', x: byRegion.map(d=>d[0]), y: byRegion.map(d=>d[1]), hovertemplate: '%{x}<br>%{y:.2f}<extra></extra>'}], {
+      margin: {l: 50, r: 20, t: 40, b: 60},
+      title: { text: 'Sales by Region' },
+      xaxis: { tickangle: -15 },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#e6eefc' }
+    });
+
+    // 4) Top Salespersons (bar)
+    const bySP = Array.from(groupSum(filtered, r => r.salesperson)).sort((a,b)=> b[1]-a[1]).slice(0,15);
+    Plotly.react('salespersons', [{ type: 'bar', x: bySP.map(d=>d[0]), y: bySP.map(d=>d[1]), hovertemplate: '%{x}<br>%{y:.2f}<extra></extra>' }], {
+      margin: {l: 50, r: 20, t: 40, b: 80},
+      title: { text: 'Top Salespersons by Revenue' },
+      xaxis: { tickangle: -30 },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#e6eefc' }
+    });
+
+    // 5) AOV & Quantity (combo)
+    const orders = filtered.length;
+    const totalSales = filtered.reduce((s,r)=> s + toNumber(r.salesAmount), 0);
+    const totalQty = filtered.reduce((s,r)=> s + toNumber(r.quantity), 0);
+    const aov = orders ? totalSales / orders : 0;
+
+    Plotly.react('aovQty', [
+      { type: 'bar', x: ['AOV', 'Total Quantity'], y: [aov, null], name: 'AOV', hovertemplate: '%{y:.2f}<extra></extra>' },
+      { type: 'bar', x: ['AOV', 'Total Quantity'], y: [null, totalQty], name: 'Quantity', hovertemplate: '%{y}<extra></extra>', yaxis: 'y2' }
+    ], {
+      margin: {l: 60, r: 60, t: 40, b: 40},
+      title: { text: 'Average Order Value & Total Quantity' },
+      barmode: 'group',
+      yaxis: { title: 'AOV' },
+      yaxis2: { title: 'Quantity', overlaying: 'y', side: 'right' },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#e6eefc' }
+    });
+  }
+
+  // --- Data Loading ---
+  function loadJsonText(text) {
+    try {
+      const obj = JSON.parse(text);
+      let arr = [];
+      if (Array.isArray(obj)) {
+        arr = obj;
+      } else if (Array.isArray(obj.data)) {
+        arr = obj.data; // allow { data: [...] }
+      } else if (Array.isArray(obj.rows)) {
+        arr = obj.rows; // allow { rows: [...] }
+      } else {
+        throw new Error('JSON must be an array of records or contain a data/rows array');
+      }
+      rawData = buildFromArray(arr);
+      if (!rawData.length) throw new Error('No valid rows found after parsing. Check field names and date format.');
+      els.status.textContent = `Loaded ${rawData.length} rows`;
+      updateFiltersFromData(rawData);
+      applyFilters();
+    } catch (e) {
+      console.error(e);
+      els.status.textContent = 'Failed to load JSON: ' + e.message;
+      alert('Failed to load JSON: ' + e.message);
+    }
+  }
+
+  els.file.addEventListener('change', (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => loadJsonText(reader.result);
+    reader.readAsText(f);
+  });
+
+  els.loadDemo.addEventListener('click', () => {
+    const demo = [
+      { Date: '2025-01-05', Category: 'Electronics', Product: 'Laptop', Region: 'North', Salesperson: 'Amit', Quantity: 2, 'Unit Price': 1200, 'Sales Amount': 2400 },
+      { Date: '2025-01-07', Category: 'Clothing', Product: 'Jeans', Region: 'South', Salesperson: 'Priya', Quantity: 5, 'Unit Price': 40, 'Sales Amount': 200 },
+      { Date: '2025-02-02', Category: 'Groceries', Product: 'Rice', Region: 'East', Salesperson: 'Rahul', Quantity: 20, 'Unit Price': 2, 'Sales Amount': 40 },
+      { Date: '2025-02-10', Category: 'Furniture', Product: 'Chair', Region: 'West', Salesperson: 'Sneha', Quantity: 3, 'Unit Price': 80, 'Sales Amount': 240 },
+      { Date: '2025-03-12', Category: 'Electronics', Product: 'Headphones', Region: 'North', Salesperson: 'Vikram', Quantity: 10, 'Unit Price': 50, 'Sales Amount': 500 },
+      { Date: '2025-03-20', Category: 'Sports', Product: 'Cricket Bat', Region: 'South', Salesperson: 'Ananya', Quantity: 4, 'Unit Price': 75, 'Sales Amount': 300 },
+      { Date: '2025-04-02', Category: 'Electronics', Product: 'Smartphone', Region: 'East', Salesperson: 'Amit', Quantity: 3, 'Unit Price': 900, 'Sales Amount': 2700 },
+      { Date: '2025-04-18', Category: 'Clothing', Product: 'Dress', Region: 'West', Salesperson: 'Priya', Quantity: 2, 'Unit Price': 60, 'Sales Amount': 120 }
+    ];
+    rawData = buildFromArray(demo);
+    els.status.textContent = `Demo loaded (${rawData.length} rows)`;
+    updateFiltersFromData(rawData);
+    applyFilters();
+  });
+
+  els.reset.addEventListener('click', () => {
+    if (!rawData.length) return;
+    updateFiltersFromData(rawData);
+    // Clear multiselects
+    Array.from(els.category.options).forEach(o=>o.selected=false);
+    Array.from(els.region.options).forEach(o=>o.selected=false);
+    Array.from(els.salesperson.options).forEach(o=>o.selected=false);
+    applyFilters();
+  });
+
+  // Re-apply on filter change
+  ['change','input'].forEach(evt => {
+    els.dateFrom.addEventListener(evt, applyFilters);
+    els.dateTo.addEventListener(evt, applyFilters);
+    els.category.addEventListener(evt, applyFilters);
+    els.region.addEventListener(evt, applyFilters);
+    els.salesperson.addEventListener(evt, applyFilters);
+  });
+
+  // Initial empty state
+  Plotly.newPlot('salesOverTime', [], {title: 'Total Sales Over Time'});
+  Plotly.newPlot('categoryProduct', [], {title: 'Sales by Category / Product'});
+  Plotly.newPlot('regionSales', [], {title: 'Sales by Region'});
+  Plotly.newPlot('salespersons', [], {title: 'Top Salespersons by Revenue'});
+  Plotly.newPlot('aovQty', [], {title: 'Average Order Value & Total Quantity'});
+})();
+</script>
+</body>
+</html>
